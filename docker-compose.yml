@@ -1,5 +1,5 @@
 version: '2.4'
- 
+
 services:
   globalprotect:
     image: globalprotect-docker
@@ -17,7 +17,11 @@ services:
       - 127.0.0.1:8080:1080
     networks:
       - globalprotect
- 
+    environment:
+      - QTWEBENGINE_DISABLE_SANDBOX=1
+      - QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu --disable-software-rasterizer
+    shm_size: "256m"
+
 networks:
   globalprotect:
     external: false
