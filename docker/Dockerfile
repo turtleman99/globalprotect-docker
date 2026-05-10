@@ -79,12 +79,21 @@ WORKDIR /root
 
 RUN apt-get -y --no-install-recommends install \
      dante-server \
-     net-tools && \
+     net-tools \
+     curl \
+     iproute2 && \
      apt-get clean && \
      rm -rf /var/lib/apt/lists/*
 
 COPY ./docker/danted.conf.in /etc/
 COPY ./docker/danted.sh /
+
+# HIP report stub for openconnect --csd-wrapper, plus gpservice config
+# pointing at it. Without this, the GP gateway warns that HIP is
+# missing and may shorten the tunnel session.
+COPY ./docker/hip-report.sh /usr/local/bin/hip-report.sh
+RUN chmod +x /usr/local/bin/hip-report.sh && mkdir -p /etc/gpservice
+COPY ./docker/gp.conf /etc/gpservice/gp.conf
 
 # Start supervisord
 EXPOSE 8080
