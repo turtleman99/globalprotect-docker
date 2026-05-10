@@ -45,14 +45,27 @@ for cat in host-info antivirus firewall patch-management; do
     fi
 done
 
-# The script must read at least the openconnect-supplied env vars.
-for var in CSD_TOKEN CSD_HOSTNAME COOKIE; do
-    if grep -q "\$$var\|\${$var" "$HIP_SH" 2>/dev/null; then
-        ok "reads env \$$var"
-    else
-        bad "does not reference env \$$var"
-    fi
-done
+# openconnect passes the MD5 challenge either as `--md5 <hex>` in argv
+# or as $CSD_TOKEN in the env, depending on version. The wrapper must
+# read at least one of these. POSTing back is openconnect's job, so
+# the script does NOT need to reference COOKIE or CSD_HOSTNAME.
+if grep -q "\$CSD_TOKEN\|\${CSD_TOKEN" "$HIP_SH" 2>/dev/null; then
+    ok "reads env \$CSD_TOKEN (MD5 challenge fallback)"
+else
+    bad "does not reference env \$CSD_TOKEN"
+fi
+if grep -q '\-\-md5' "$HIP_SH" 2>/dev/null; then
+    ok "parses --md5 from argv"
+else
+    bad "does not parse --md5 from argv"
+fi
+# Must NOT contain `cat > "$1"` style usage — that broke the previous
+# revision when openconnect passed --cookie as the first argv.
+if grep -q 'cat *> *"\$OUTPUT_FILE"\|cat *> *"\$1"' "$HIP_SH" 2>/dev/null; then
+    bad "still writes to a positional-arg path (will break on openconnect argv)"
+else
+    ok "does not redirect to a positional-arg path"
+fi
 
 echo
 echo "Test 2: docker/gp.conf"
