@@ -5,6 +5,7 @@
 #include <QtWidgets/QSystemTrayIcon>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
+#include <QtCore/QTimer>
 
 #include "portalconfigresponse.h"
 #include "settingsdialog.h"
@@ -83,6 +84,7 @@ private:
 
     bool isQuickConnect { false };
     bool isSwitchingGateway { false };
+    bool isUserDisconnect { false };
     PortalConfigResponse portalConfig;
 
     void setupSettings();

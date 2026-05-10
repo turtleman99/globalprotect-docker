@@ -262,6 +262,7 @@ void GPClient::doConnect()
     } else {
         LOGI << "Start disconnecting the VPN...";
 
+        isUserDisconnect = true;
         ui->statusLabel->setText("Disconnecting...");
         updateConnectionStatus(VpnStatus::pending);
         vpn->disconnect();
@@ -488,12 +489,14 @@ void GPClient::reset()
 
 void GPClient::quit()
 {
+    isUserDisconnect = true;
     vpn->disconnect();
     QApplication::quit();
 }
 
 void GPClient::onVPNConnected()
 {
+    isUserDisconnect = false;
     updateConnectionStatus(VpnStatus::connected);
 }
 
@@ -504,6 +507,19 @@ void GPClient::onVPNDisconnected()
     if (isSwitchingGateway) {
         gatewayLogin();
         isSwitchingGateway = false;
+        return;
+    }
+
+    // Auto-reconnect if the disconnect was not initiated by the user
+    if (!isUserDisconnect) {
+        LOGI << "VPN disconnected unexpectedly, will auto-reconnect in 5 seconds...";
+        ui->statusLabel->setText("Reconnecting in 5s...");
+        QTimer::singleShot(5000, this, [this]() {
+            if (!connected()) {
+                LOGI << "Auto-reconnecting...";
+                doConnect();
+            }
+        });
     }
 }
 
