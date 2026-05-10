@@ -35,6 +35,16 @@ GPClient::GPClient(QWidget *parent, IVpn *vpn)
     connect(ov, SIGNAL(error(QString)), this, SLOT(onVPNError(QString)));
     connect(ov, SIGNAL(logAvailable(QString)), this, SLOT(onVPNLogAvailable(QString)));
 
+    // Cancelable, single-shot reconnect timer. Stored as a member so
+    // user actions (Connect, Disconnect, Quit) can stop it before it
+    // fires, avoiding a duplicate doConnect() racing the user.
+    autoReconnectTimer = new QTimer(this);
+    autoReconnectTimer->setSingleShot(true);
+    connect(autoReconnectTimer, &QTimer::timeout, this, [this]() {
+        LOGI << "Auto-reconnect timer fired.";
+        doConnect();
+    });
+
     // Initialize the context menu of system tray.
     initSystemTrayIcon();
     initVpnStatus();
@@ -244,6 +254,11 @@ void GPClient::doConnect()
     if (portal.isEmpty()) {
         activate();
         return;
+    }
+
+    // Any explicit Connect/Disconnect cancels a pending auto-reconnect.
+    if (autoReconnectTimer && autoReconnectTimer->isActive()) {
+        autoReconnectTimer->stop();
     }
 
     if (btnText.endsWith("Connect")) {
@@ -490,6 +505,9 @@ void GPClient::reset()
 void GPClient::quit()
 {
     isUserDisconnect = true;
+    if (autoReconnectTimer && autoReconnectTimer->isActive()) {
+        autoReconnectTimer->stop();
+    }
     vpn->disconnect();
     QApplication::quit();
 }
@@ -497,6 +515,9 @@ void GPClient::quit()
 void GPClient::onVPNConnected()
 {
     isUserDisconnect = false;
+    if (autoReconnectTimer && autoReconnectTimer->isActive()) {
+        autoReconnectTimer->stop();
+    }
     updateConnectionStatus(VpnStatus::connected);
 }
 
@@ -510,16 +531,14 @@ void GPClient::onVPNDisconnected()
         return;
     }
 
-    // Auto-reconnect if the disconnect was not initiated by the user
-    if (!isUserDisconnect) {
+    // Auto-reconnect if the disconnect was not initiated by the user.
+    // The cancelable member timer (initialized in the ctor) is stopped
+    // by doConnect()/quit()/onVPNConnected() so a user click during the
+    // pending window suppresses the timer fire instead of racing it.
+    if (!isUserDisconnect && autoReconnectTimer) {
         LOGI << "VPN disconnected unexpectedly, will auto-reconnect in 5 seconds...";
         ui->statusLabel->setText("Reconnecting in 5s...");
-        QTimer::singleShot(5000, this, [this]() {
-            if (!connected()) {
-                LOGI << "Auto-reconnecting...";
-                doConnect();
-            }
-        });
+        autoReconnectTimer->start(5000);
     }
 }
 

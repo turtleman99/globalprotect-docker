@@ -28,6 +28,23 @@ run() {
     echo
 }
 
+# Run a command with a soft timeout, portable across macOS (no `timeout` binary).
+# Usage: run_to <seconds> <label> <command...>
+run_to() {
+    local secs="$1"; shift
+    local label="$1"; shift
+    echo "--- $label ---"
+    (
+        "$@" &
+        local cpid=$!
+        ( sleep "$secs"; kill "$cpid" 2>/dev/null ) &
+        local wpid=$!
+        wait "$cpid" 2>/dev/null
+        kill "$wpid" 2>/dev/null || true
+    ) 2>&1 || echo "(command failed or timed out: $*)"
+    echo
+}
+
 is_root() {
     [ "$(id -u)" = "0" ]
 }
@@ -51,14 +68,22 @@ is_root() {
     run "dscacheutil -q host -a name github.com" dscacheutil -q host -a name github.com
     run "dig +short +time=2 +tries=1 github.com" dig +short +time=2 +tries=1 github.com
     if command -v dns-sd >/dev/null 2>&1; then
-        run "dns-sd -G v4 github.com (5s timeout)" \
-            timeout 5 dns-sd -G v4 github.com || true
+        run_to 5 "dns-sd -G v4 github.com (5s timeout)" \
+            dns-sd -G v4 github.com
+    fi
+    run "scutil --nwi" scutil --nwi
+    run "networksetup -listallnetworkservices" networksetup -listallnetworkservices
+    PRIMARY_IF="$(route get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2}')"
+    if [ -n "${PRIMARY_IF:-}" ]; then
+        run "networksetup -getdnsservers (primary)" \
+            sh -c "for s in \$(networksetup -listallnetworkservices 2>/dev/null | tail -n +2); do printf '[%s] ' \"\$s\"; networksetup -getdnsservers \"\$s\" 2>/dev/null; done"
     fi
     echo
 
     echo "=== SOCKETS ==="
     run "netstat -an | wc -l" sh -c "netstat -an | wc -l"
     run "netstat -m" netstat -m
+    run "netstat -s" netstat -s
     run "sysctl net.inet.tcp" sysctl net.inet.tcp 2>/dev/null
     run "sysctl kern.ipc.somaxconn kern.ipc.maxsockets kern.maxfiles kern.num_files" \
         sysctl kern.ipc.somaxconn kern.ipc.maxsockets kern.maxfiles kern.num_files
@@ -70,6 +95,8 @@ is_root() {
 
     echo "=== INTERFACES ==="
     run "ifconfig -a" ifconfig -a
+    run "netstat -I (per-interface error/drop counters)" \
+        sh -c "for i in \$(ifconfig -l 2>/dev/null); do netstat -I \"\$i\" 2>/dev/null | head -3; done"
     echo
 
     echo "=== UTUN ==="
@@ -103,12 +130,33 @@ is_root() {
     fi
     echo
 
+    echo "=== NetworkExtension ==="
+    if is_root; then
+        run "NetworkExtension log (last 10min)" \
+            log show --last 10m --style compact \
+                --predicate 'process == "nesessionmanager" OR process == "networkextensiond" OR process == "sysextd"'
+    else
+        echo "(NetworkExtension log requires sudo)"
+    fi
+    echo
+
     echo "=== DOCKER ==="
     if command -v docker >/dev/null 2>&1; then
         run "docker version (client)" docker version --format '{{.Client.Version}}'
         run "docker info (top)" sh -c "docker info 2>&1 | head -25"
         run "docker ps" docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
         run "com.docker.* processes" sh -c "ps aux | grep -E 'com\.docker|Docker\.app' | grep -v grep | awk '{print \$2, \$11}' | head -20"
+    fi
+
+    DD_LOG="$HOME/Library/Containers/com.docker.docker/Data/log"
+    if [ -d "$DD_LOG" ]; then
+        run "Docker Desktop log dir contents" ls -la "$DD_LOG"
+        # vpnkit / vmnet backend logs are the most likely smoking gun for
+        # macOS host networking corruption. Capture the tail of each.
+        for f in "$DD_LOG"/host/vpnkit*.log "$DD_LOG"/host/com.docker.backend.log "$DD_LOG"/vm/vpnkit*.log; do
+            [ -f "$f" ] || continue
+            run "tail -n 60 $(basename "$f") (vpnkit/vmnet)" tail -n 60 "$f"
+        done
     fi
     echo
 

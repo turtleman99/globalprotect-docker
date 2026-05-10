@@ -85,6 +85,7 @@ private:
     bool isQuickConnect { false };
     bool isSwitchingGateway { false };
     bool isUserDisconnect { false };
+    QTimer *autoReconnectTimer { nullptr };
     PortalConfigResponse portalConfig;
 
     void setupSettings();

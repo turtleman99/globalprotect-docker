@@ -95,6 +95,25 @@ echo "Test 5: snapshot has timestamp header"
 assert_contains "$SNAP_CONTENT" "TIMESTAMP:" "timestamp header"
 
 echo
+echo "Test 6: expanded macOS network coverage"
+assert_contains "$SNAP_CONTENT" "scutil --nwi" "network info (scutil --nwi)"
+assert_contains "$SNAP_CONTENT" "netstat -s" "protocol stats (netstat -s)"
+assert_contains "$SNAP_CONTENT" "netstat -I" "per-interface counters (netstat -I)"
+assert_contains "$SNAP_CONTENT" "networksetup" "network services (networksetup)"
+assert_contains "$SNAP_CONTENT" "NetworkExtension" "NetworkExtension log section"
+assert_contains "$SNAP_CONTENT" "vpnkit" "Docker Desktop vpnkit/vmnet log section"
+
+echo
+echo "Test 7: dns-sd capture has portable timeout (no GNU 'timeout' command)"
+if grep -q "^[[:space:]]*timeout " "$SNAPSHOT_SCRIPT"; then
+    echo "  FAIL: snapshot uses GNU 'timeout' which is absent on macOS"
+    FAIL=$((FAIL + 1))
+else
+    echo "  PASS: no GNU timeout dependency"
+    PASS=$((PASS + 1))
+fi
+
+echo
 echo "===================="
 echo "PASS: $PASS"
 echo "FAIL: $FAIL"

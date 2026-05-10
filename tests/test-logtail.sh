@@ -73,6 +73,49 @@ else
 fi
 
 echo
+echo "Test 3: logtail passes --since=<ts> to docker logs when state file exists"
+TMPDIR3="$(mktemp -d)"
+FAKE_BIN3="$(mktemp -d)"
+trap "rm -rf $TMPDIR_OUT $FAKE_BIN $TMPDIR3 $FAKE_BIN3" EXIT
+
+# Fake docker that records all argv to a sentinel file.
+cat > "$FAKE_BIN3/docker" <<EOF
+#!/usr/bin/env bash
+echo "ARGS: \$@" >> "$TMPDIR3/argv.log"
+case "\$1" in
+    ps) echo "test-container" ;;
+    logs) echo "fresh-line" ;;
+esac
+EOF
+chmod +x "$FAKE_BIN3/docker"
+
+# Pre-seed the state file with a known timestamp.
+echo "2026-05-10T10:00:00Z" > "$TMPDIR3/last-seen.ts"
+
+# Tell the script to use this state file via env.
+PATH="$FAKE_BIN3:$PATH" GPDOCKER_LOGTAIL_STATE="$TMPDIR3/last-seen.ts" \
+    "$LOGTAIL" test-container "$TMPDIR3" >/dev/null 2>&1 &
+LP=$!
+for _ in 1 2 3 4 5; do
+    sleep 1
+    kill -0 "$LP" 2>/dev/null || break
+done
+kill "$LP" 2>/dev/null || true
+wait "$LP" 2>/dev/null || true
+
+if grep -q -- "--since=" "$TMPDIR3/argv.log" 2>/dev/null; then
+    ok "passed --since flag to docker logs"
+else
+    bad "did not pass --since to docker logs (would replay all logs on restart)"
+fi
+
+if grep -q "2026-05-10T10:00:00Z" "$TMPDIR3/argv.log" 2>/dev/null; then
+    ok "used the state-file timestamp value"
+else
+    bad "state-file timestamp not used in --since"
+fi
+
+echo
 echo "===================="
 echo "PASS: $PASS"
 echo "FAIL: $FAIL"
